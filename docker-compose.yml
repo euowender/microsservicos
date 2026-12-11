@@ -1,0 +1,82 @@
+# Sobe gateway + 3 serviços + notificações, um processo por container.
+#
+# O barramento de eventos aqui é um arquivo SQLite compartilhado via
+# volume (stand-in local de um broker como Kafka/RabbitMQ — ver
+# README, seção de limites). Cada serviço tem seu próprio volume de
+# dados: nenhum serviço lê o banco do outro.
+#
+# Uso: docker compose up --build   → gateway em http://localhost:8100
+
+services:
+  pedidos:
+    build:
+      context: .
+      args: { SERVICO: pedidos }
+    environment:
+      PORTA: "8101"
+    volumes:
+      - pedidos-dados:/dados
+      - barramento:/barramento
+    ports:
+      - "8101:8101"
+
+  pagamentos:
+    build:
+      context: .
+      args: { SERVICO: pagamentos }
+    environment:
+      PORTA: "8102"
+    volumes:
+      - pagamentos-dados:/dados
+      - barramento:/barramento
+    ports:
+      - "8102:8102"
+
+  estoque:
+    build:
+      context: .
+      args: { SERVICO: estoque }
+    environment:
+      PORTA: "8103"
+    volumes:
+      - estoque-dados:/dados
+      - barramento:/barramento
+    ports:
+      - "8103:8103"
+
+  notificacoes:
+    build:
+      context: .
+      args: { SERVICO: notificacoes }
+    environment:
+      PORTA: "8104"
+    volumes:
+      - notificacoes-dados:/dados
+      - barramento:/barramento
+    ports:
+      - "8104:8104"
+
+  gateway:
+    build:
+      context: .
+      args: { SERVICO: gateway }
+    environment:
+      PORTA: "8100"
+      PEDIDOS_URL: "http://pedidos:8101"
+      PAGAMENTOS_URL: "http://pagamentos:8102"
+      ESTOQUE_URL: "http://estoque:8103"
+      NOTIFICACOES_URL: "http://notificacoes:8104"
+    ports:
+      - "8100:8100"
+    depends_on:
+      - pedidos
+      - pagamentos
+      - estoque
+      - notificacoes
+
+volumes:
+  pedidos-dados:
+  pagamentos-dados:
+  estoque-dados:
+  notificacoes-dados:
+  barramento:

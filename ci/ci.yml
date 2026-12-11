@@ -1,0 +1,32 @@
+# GitHub Actions — pronto para colar em .github/workflows/ci.yml
+# (a publicação de workflows é feita manualmente pelo dono do repo).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rodar a suíte completa (unittest, sem dependências externas)
+        run: python -m unittest discover -s tests -v
+
+      - name: Smoke test HTTP real (serviços no ar)
+        run: |
+          python scripts/subir_tudo.py &
+          SUBIR_PID=$!
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8100/health && break || sleep 1
+          done
+          python scripts/smoke_test.py
+          kill $SUBIR_PID

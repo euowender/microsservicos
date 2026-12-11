@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>microsservicos — console de operações</title>
+<meta name="description" content="Console de operações de um sistema de pedidos em cinco microsserviços: saúde, jornada do pedido, fila de erros e eventos ao vivo. Dados simulados.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <p class="brand-name">microsservicos</p>
+      <p class="brand-sub">console de operações</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <span class="seal" title="Todos os dados desta demonstração são fictícios">dados simulados</span>
+    <span class="clock" id="clock" aria-label="Hora atual">--:--:--</span>
+    <button class="btn btn-primary" id="btn-new-order" type="button">Enviar um pedido <span aria-hidden="true">→</span></button>
+  </div>
+</header>
+
+<main id="conteudo" class="layout">
+
+  <!-- 1. VEREDITO: a resposta em 3 segundos -->
+  <section class="verdict" id="verdict" aria-labelledby="verdict-title">
+    <div class="verdict-main">
+      <p class="verdict-kicker" id="verdict-kicker">estado do sistema</p>
+      <h1 class="verdict-title" id="verdict-title" aria-live="polite">Carregando…</h1>
+      <p class="verdict-detail" id="verdict-detail"></p>
+      <ul class="verdict-facts" id="verdict-facts"></ul>
+    </div>
+    <div class="verdict-action">
+      <button class="btn btn-primary btn-lg" id="verdict-cta" type="button">Enviar um pedido <span aria-hidden="true">→</span></button>
+      <p class="verdict-action-hint" id="verdict-cta-hint"></p>
+    </div>
+  </section>
+
+  <!-- 2. TOPOLOGIA: os cinco serviços como um fluxo -->
+  <section class="panel topology-panel" aria-labelledby="topology-title">
+    <div class="panel-head">
+      <h2 id="topology-title">Serviços</h2>
+      <p class="panel-head-note">o caminho de um pedido, da entrada à confirmação</p>
+    </div>
+    <ol class="topology" id="topology"></ol>
+    <p class="topology-legend">
+      <span class="legend-dot ok" aria-hidden="true">✓</span> operando
+      <span class="legend-dot warn" aria-hidden="true">!</span> degradado
+      <span class="legend-dot err" aria-hidden="true">×</span> fora do ar
+      <span class="legend-sep" aria-hidden="true">·</span>
+      a “proteção” é o circuit breaker: abre para desviar o tráfego de um serviço que está falhando
+    </p>
+  </section>
+
+  <div class="workgrid">
+
+    <!-- 3a. PRECISA DE ATENÇÃO -->
+    <section class="panel attention-panel" aria-labelledby="attention-title" id="attention">
+      <div class="panel-head">
+        <h2 id="attention-title">Precisa de atenção</h2>
+        <span class="count-badge" id="attention-count" hidden>0</span>
+      </div>
+      <div id="attention-list"></div>
+
+      <div class="metrics" aria-labelledby="metrics-title">
+        <h3 id="metrics-title" class="metrics-title">Indicadores</h3>
+        <div class="metric-grid" id="metric-grid"></div>
+      </div>
+    </section>
+
+    <!-- 3b. PEDIDO EM FOCO -->
+    <section class="panel journey-panel" aria-labelledby="journey-title">
+      <div class="panel-head">
+        <h2 id="journey-title">Pedido em foco</h2>
+        <span class="order-status" id="journey-status"></span>
+      </div>
+      <div id="journey"></div>
+      <div class="orders">
+        <h3 class="orders-title">Pedidos recentes</h3>
+        <ul class="order-list" id="order-list"></ul>
+      </div>
+    </section>
+
+    <!-- 3c. EVENTOS -->
+    <section class="panel events-panel" aria-labelledby="events-title">
+      <div class="panel-head">
+        <h2 id="events-title">Eventos ao vivo</h2>
+        <button class="btn btn-ghost btn-sm" id="btn-pause" type="button" aria-pressed="false">Pausar fluxo</button>
+      </div>
+      <div class="event-tools">
+        <div class="filter-chips" role="group" aria-label="Filtrar eventos">
+          <button class="chip is-active" type="button" data-filter="all" aria-pressed="true">Todos</button>
+          <button class="chip" type="button" data-filter="problems" aria-pressed="false">Só problemas</button>
+          <button class="chip" type="button" data-filter="order" aria-pressed="false">Do pedido em foco</button>
+        </div>
+        <label class="search">
+          <span class="sr-only">Buscar nos eventos</span>
+          <input type="search" id="event-search" placeholder="Buscar evento, pedido, serviço…  ( / )" autocomplete="off">
+        </label>
+      </div>
+      <p class="paused-note" id="paused-note" hidden></p>
+      <ul class="event-list" id="event-list"></ul>
+      <div class="empty-state" id="events-empty" hidden>
+        <p class="empty-title">Nenhum evento com esse filtro</p>
+        <p class="empty-text">Tente outro termo ou limpe o filtro para ver o fluxo completo.</p>
+        <button class="btn btn-secondary btn-sm" id="btn-clear-filter" type="button">Limpar filtro</button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <p>Dados 100% simulados para demonstração. No código do projeto, o barramento de eventos, o outbox transacional, a idempotência e os testes de contrato são reais e provados por testes automatizados.</p>
+  </footer>
+</main>
+
+<!-- Barra fixa mobile -->
+<div class="mobilebar" aria-label="Ação principal">
+  <span class="mobilebar-status" id="mobilebar-status">—</span>
+  <button class="btn btn-primary" id="mobilebar-cta" type="button">Enviar um pedido <span aria-hidden="true">→</span></button>
+</div>
+
+<!-- Drawer de detalhe do evento -->
+<div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+  <div class="drawer-head">
+    <div>
+      <p class="drawer-kicker">detalhe do evento</p>
+      <h2 id="drawer-title">—</h2>
+    </div>
+    <button class="btn btn-ghost btn-icon" id="drawer-close" type="button" aria-label="Fechar detalhe">✕</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

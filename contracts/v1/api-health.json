@@ -1,0 +1,1 @@
+{"$schema":"microsservicos/contrato-simples/v1","additionalProperties":false,"descricao":"Formato de GET /health em todos os serviços.","properties":{"detalhes":{"type":"object"},"servico":{"minLength":1,"type":"string"},"status":{"enum":["ok","degradado"],"type":"string"}},"required":["servico","status"],"titulo":"Resposta de API: Health v1","type":"object"}
