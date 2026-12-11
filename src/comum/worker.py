@@ -20,9 +20,20 @@ class Worker:
         self._thread: threading.Thread | None = None
 
     def ciclo(self) -> dict:
-        publicados = sum(r.publicar_pendentes() for r in self._relays)
+        # Um relay quebrado (ex.: banco do serviço indisponível) não
+        # pode bloquear os outros relays nem o processamento do
+        # barramento: a falha fica contida no relay e o próximo ciclo
+        # tenta de novo.
+        publicados = 0
+        relays_com_falha = 0
+        for relay in self._relays:
+            try:
+                publicados += relay.publicar_pendentes()
+            except Exception:
+                relays_com_falha += 1
         resumo = self._barramento.processar_disponiveis()
         resumo["publicados"] = publicados
+        resumo["relays_com_falha"] = relays_com_falha
         return resumo
 
     def bombear_ate_esvaziar(self, max_ciclos: int = 50) -> dict:

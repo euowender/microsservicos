@@ -34,6 +34,7 @@ flowchart LR
 | Padrão | Onde | Prova |
 |---|---|---|
 | Outbox transacional | `src/comum/outbox.py` | `test_evento_nao_commitado_e_invisivel_para_o_relay` |
+| Relay da outbox à prova de evento venenoso | `src/comum/outbox.py` + `src/comum/worker.py` | `test_veneno_nao_bloqueia_evento_valido_seguinte`, `test_veneno_vai_para_quarentena_ao_esgotar_tentativas` |
 | Consumidores idempotentes | `src/comum/barramento.py` + regras de domínio | `test_idempotencia_reentrega_nao_duplica_efeito`, `test_reentrega_do_evento_nao_cobra_duas_vezes` |
 | Retries com backoff + DLQ com motivo | `src/comum/barramento.py` | `test_evento_venenoso_vai_para_dlq_com_motivo` |
 | Circuit breaker (3 estados) | `src/comum/circuito.py` | `tests/test_circuito.py` (relógio injetável) |
@@ -74,7 +75,7 @@ python3 scripts/smoke_test.py
 docker compose up --build
 ```
 
-**Testes** (69 testes, todos verdes):
+**Testes** (75 testes, todos verdes):
 
 ```bash
 python3 -m unittest discover -s tests -v
