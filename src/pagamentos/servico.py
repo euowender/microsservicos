@@ -5,6 +5,13 @@ determinísticas, declaradas) e publica PAGAMENTO_APROVADO ou
 PAGAMENTO_RECUSADO via outbox, na mesma transação em que grava o
 pagamento.
 
+Também é o dono da compensação da saga: ao consumir
+ESTOQUE_INSUFICIENTE de um pedido já pago, estorna o pagamento
+(status ESTORNADO, com o instante registrado) e publica
+PAGAMENTO_ESTORNADO na mesma transação. O estorno é idempotente:
+reentrega do evento não estorna duas vezes, e pagamento recusado
+ou pedido desconhecido não geram estorno.
+
 Regras da simulação (fictícias, só para exercitar o fluxo):
 - cliente "cliente-bloqueado" → recusado (fraude simulada);
 - valor acima de R$ 5.000,00 → recusado (limite simulado);
@@ -37,7 +44,7 @@ class ServicoPagamentos:
         self.metricas = Metricas(NOME)
         self._criar_tabelas()
         self.relay = outbox.RelayOutbox(self._conectar, barramento, self.log)
-        barramento.assinar(NOME, ["PEDIDO_CRIADO"], self._ao_pedido_criado)
+        barramento.assinar(NOME, ["PEDIDO_CRIADO", "ESTOQUE_INSUFICIENTE"], self._ao_evento)
 
     def _conectar(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.caminho_db, timeout=10)
@@ -55,10 +62,16 @@ class ServicoPagamentos:
                     valor_centavos INTEGER NOT NULL,
                     status TEXT NOT NULL,
                     motivo TEXT,
-                    criado_em TEXT NOT NULL
+                    criado_em TEXT NOT NULL,
+                    estornado_em TEXT
                 )
                 """
             )
+            # Migração leve: bancos criados antes do estorno ganham a
+            # coluna sem perder os pagamentos existentes.
+            colunas = {linha[1] for linha in conn.execute("PRAGMA table_info(pagamentos)")}
+            if "estornado_em" not in colunas:
+                conn.execute("ALTER TABLE pagamentos ADD COLUMN estornado_em TEXT")
             outbox.garantir_tabela(conn)
             conn.commit()
         finally:
@@ -132,11 +145,63 @@ class ServicoPagamentos:
         self.metricas.incrementar("eventos_processados_total")
         self.log.info("pagamento processado", pedido_id=pedido_id, aprovado=aprovado)
 
+
+    def _ao_evento(self, evento: dict) -> None:
+        if evento["tipo"] == "PEDIDO_CRIADO":
+            self._ao_pedido_criado(evento)
+        elif evento["tipo"] == "ESTOQUE_INSUFICIENTE":
+            self._ao_estoque_insuficiente(evento)
+
+    def _ao_estoque_insuficiente(self, evento: dict) -> None:
+        """Compensação: devolve o valor de um pedido pago sem estoque."""
+        correlacao.definir(evento.get("correlation_id"))
+        dados = evento["dados"]
+        pedido_id = dados["pedido_id"]
+        agora = datetime.now(timezone.utc).isoformat()
+        conn = self._conectar()
+        try:
+            # UPDATE condicional: só um pagamento APROVADO vira ESTORNADO,
+            # e só uma vez. Reentrega, recusa ou pedido desconhecido caem
+            # no rowcount zero, sem efeito e sem evento duplicado.
+            cur = conn.execute(
+                "UPDATE pagamentos SET status = 'ESTORNADO', estornado_em = ? "
+                "WHERE pedido_id = ? AND status = 'APROVADO'",
+                (agora, pedido_id),
+            )
+            if cur.rowcount == 0:
+                self.metricas.incrementar("estornos_sem_efeito_total")
+                self.log.aviso(
+                    "estorno sem efeito: sem pagamento aprovado para o pedido",
+                    pedido_id=pedido_id,
+                )
+                conn.commit()
+                return
+            linha = conn.execute(
+                "SELECT id, valor_centavos FROM pagamentos WHERE pedido_id = ?",
+                (pedido_id,),
+            ).fetchone()
+            saida = eventos.novo_evento(
+                "PAGAMENTO_ESTORNADO",
+                {
+                    "pedido_id": pedido_id,
+                    "pagamento_id": linha[0],
+                    "valor_centavos": linha[1],
+                    "motivo": f"estoque insuficiente: {dados.get('produto_id', '')}",
+                },
+            )
+            outbox.registrar(conn, saida)
+            conn.commit()
+        finally:
+            conn.close()
+        self.metricas.incrementar("pagamentos_estornados_total")
+        self.metricas.incrementar("eventos_processados_total")
+        self.log.info("pagamento estornado", pedido_id=pedido_id)
+
     def obter_por_pedido(self, pedido_id: str) -> dict:
         conn = self._conectar()
         try:
             linha = conn.execute(
-                "SELECT id, pedido_id, valor_centavos, status, motivo, criado_em "
+                "SELECT id, pedido_id, valor_centavos, status, motivo, criado_em, estornado_em "
                 "FROM pagamentos WHERE pedido_id = ?",
                 (pedido_id,),
             ).fetchone()
@@ -153,6 +218,8 @@ class ServicoPagamentos:
         }
         if linha[4]:
             pagamento["motivo"] = linha[4]
+        if linha[6]:
+            pagamento["estornado_em"] = linha[6]
         return pagamento
 
     def contar_pagamentos(self) -> int:

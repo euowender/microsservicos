@@ -27,6 +27,7 @@ TIPOS_ASSINADOS = [
     "PAGAMENTO_RECUSADO",
     "ESTOQUE_RESERVADO",
     "ESTOQUE_INSUFICIENTE",
+    "PAGAMENTO_ESTORNADO",
 ]
 
 MENSAGENS = {
@@ -35,6 +36,7 @@ MENSAGENS = {
     "PAGAMENTO_RECUSADO": "Não conseguimos aprovar o pagamento do pedido {pedido_id}. Tente outro meio de pagamento.",
     "ESTOQUE_RESERVADO": "Pedido {pedido_id} confirmado! Seus itens foram reservados.",
     "ESTOQUE_INSUFICIENTE": "Um item do pedido {pedido_id} esgotou. O pedido foi cancelado e o valor será estornado.",
+    "PAGAMENTO_ESTORNADO": "Estorno do pedido {pedido_id} concluído. O valor voltou para o meio de pagamento original.",
 }
 
 

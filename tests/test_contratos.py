@@ -44,6 +44,7 @@ class TestContratosValidos(unittest.TestCase):
             "PAGAMENTO_RECUSADO",
             "ESTOQUE_RESERVADO",
             "ESTOQUE_INSUFICIENTE",
+            "PAGAMENTO_ESTORNADO",
         ]:
             schema = contratos.carregar_contrato("evento-" + tipo.lower().replace("_", "-"))
             self.assertEqual(schema["properties"]["tipo"]["enum"], [tipo])

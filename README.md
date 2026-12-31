@@ -27,7 +27,7 @@ flowchart LR
     BUS -.-> N
 ```
 
-**Fluxo de um pedido:** o gateway recebe `POST /api/pedidos` → pedidos grava o pedido e o evento `PEDIDO_CRIADO` na mesma transação (outbox) → pagamentos cobra (gateway simulado) e publica o resultado → estoque reserva os itens (tudo ou nada) → pedidos confirma ou cancela → notificações registra cada passo. O status agregado em `GET /api/pedidos/{id}/status` junta as três visões e, se um serviço estiver fora, responde parcial marcando o que falta.
+**Fluxo de um pedido:** o gateway recebe `POST /api/pedidos` → pedidos grava o pedido e o evento `PEDIDO_CRIADO` na mesma transação (outbox) → pagamentos cobra (gateway simulado) e publica o resultado → estoque reserva os itens (tudo ou nada) → pedidos confirma ou cancela → notificações registra cada passo. Se o estoque falta depois do pagamento aprovado, pagamentos executa a compensação da saga: estorna o valor uma única vez e publica `PAGAMENTO_ESTORNADO`, que notificações confirma ao cliente. O status agregado em `GET /api/pedidos/{id}/status` junta as três visões e, se um serviço estiver fora, responde parcial marcando o que falta.
 
 ### Padrões implementados (cada um provado por teste)
 
@@ -35,6 +35,7 @@ flowchart LR
 |---|---|---|
 | Outbox transacional | `src/comum/outbox.py` | `test_evento_nao_commitado_e_invisivel_para_o_relay` |
 | Relay da outbox à prova de evento venenoso | `src/comum/outbox.py` + `src/comum/worker.py` | `test_veneno_nao_bloqueia_evento_valido_seguinte`, `test_veneno_vai_para_quarentena_ao_esgotar_tentativas` |
+| Compensação de saga (estorno) | `src/pagamentos/servico.py` | `tests/test_estorno.py` (estorno único, recusa não estorna, migração de banco antigo) |
 | Consumidores idempotentes | `src/comum/barramento.py` + regras de domínio | `test_idempotencia_reentrega_nao_duplica_efeito`, `test_reentrega_do_evento_nao_cobra_duas_vezes` |
 | Retries com backoff + DLQ com motivo | `src/comum/barramento.py` | `test_evento_venenoso_vai_para_dlq_com_motivo` |
 | Circuit breaker (3 estados) | `src/comum/circuito.py` | `tests/test_circuito.py` (relógio injetável) |
@@ -75,7 +76,7 @@ python3 scripts/smoke_test.py
 docker compose up --build
 ```
 
-**Testes** (75 testes, todos verdes):
+**Testes** (82 testes, todos verdes):
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -99,7 +100,7 @@ Valores monetários sempre em **centavos inteiros** — dinheiro nunca é float.
 - **Dados 100% simulados:** catálogo, clientes e o "gateway de pagamento" são fictícios, com regras determinísticas documentadas no código.
 - **O barramento é um SQLite compartilhado**, stand-in local de um broker real (Kafka/RabbitMQ/SQS). A semântica implementada (at-least-once, retries, DLQ, idempotência) é a mesma que um broker exigiria, mas não há particionamento, replicação nem throughput de broker.
 - **Sem autenticação/autorização** e sem TLS: é um sistema de estudo de arquitetura, não um serviço exposto.
-- **Estorno não implementado:** se o estoque falta depois do pagamento aprovado, o pedido cancela e a notificação promete estorno, mas o fluxo de estorno em si é evolução declarada, fora do v1.
+- **Estorno simulado, como o resto:** a compensação muda o status para `ESTORNADO`, registra o instante e avisa o cliente, mas nenhum dinheiro real se move, porque o gateway de pagamento é fictício.
 - **Persistência SQLite por serviço** (WAL): suficiente para o escopo; concorrência alta pediria Postgres por serviço.
 
 ## O que eu faria diferente em produção
@@ -108,7 +109,7 @@ Valores monetários sempre em **centavos inteiros** — dinheiro nunca é float.
 - **Postgres por serviço** com o relay da outbox via CDC (Debezium) em vez de polling.
 - **Framework HTTP maduro** (FastAPI) com validação e OpenAPI gerados a partir dos mesmos contratos.
 - **Observabilidade completa:** métricas em formato Prometheus, tracing distribuído (OpenTelemetry) a partir do correlation-id que já propaga, alertas sobre a DLQ (evento venenoso é incidente, não silêncio).
-- **Saga com compensações:** estorno automático quando o estoque falha após o pagamento, e expiração de reserva.
+- **Saga com compensações completas:** o estorno por falta de estoque já existe; faltam expiração de reserva e compensação para cancelamento pelo cliente.
 - **Deploy independente por serviço** (pipelines separados, rollout canário), em vez de subir tudo junto — que é justamente o ponto de ter serviços separados.
 - **Testes de carga e chaos** (derrubar serviços sob tráfego) além dos testes de falha determinísticos que já existem.
 
